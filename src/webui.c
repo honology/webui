@@ -19,6 +19,15 @@
 #ifdef _WIN32
     #include "webview/WebView2.h"
     #include "webview/win32_wv2.hpp"
+    #include <dwmapi.h>
+    // MinGW-w64's dwmapi.h may lag behind the Windows 11 SDK; define these
+    // defensively if the toolchain's headers don't have them yet.
+    #ifndef DWMWA_BORDER_COLOR
+        #define DWMWA_BORDER_COLOR 34
+    #endif
+    #ifndef DWMWA_COLOR_NONE
+        #define DWMWA_COLOR_NONE 0xFFFFFFFE
+    #endif
 #elif __linux__
     #include <dlfcn.h>
 #else
@@ -12784,6 +12793,17 @@ BOOL WINAPI DllMain(HINSTANCE hinstDLL, DWORD fdwReason, LPVOID lpReserved) {
 
         // Show Win32 window
         ShowWindow(hwnd, SW_SHOW);
+
+        // Frameless + resizable windows keep WS_THICKFRAME so Windows'
+        // native resize drag-tracking (DefWindowProc's SC_SIZE handling)
+        // actually engages, but WS_THICKFRAME also makes Windows paint its
+        // own untamed sizing border since nothing themes it. Telling DWM
+        // to render that border with no color removes it visually while
+        // leaving WS_THICKFRAME's sizing behavior untouched.
+        if (win->frameless && win->resizable) {
+            COLORREF borderColor = DWMWA_COLOR_NONE;
+            DwmSetWindowAttribute(hwnd, DWMWA_BORDER_COLOR, &borderColor, sizeof(borderColor));
+        }
 
         // Get temp cache folder path
         if (!_webui.webview_cacheFolder) {
