@@ -12447,6 +12447,26 @@ BOOL WINAPI DllMain(HINSTANCE hinstDLL, DWORD fdwReason, LPVOID lpReserved) {
                 }
                 break;
             }            
+            case WM_NCCALCSIZE: {
+                // Windows' default client-rect computation reserves extra
+                // padding specifically at the top of WS_THICKFRAME windows
+                // (historically for a caption-drag hit zone, kept even
+                // without WS_CAPTION) — left/right/bottom are already
+                // correct via DWMWA_BORDER_COLOR (see ShowWindow above), but
+                // that top inset leaves a gap where the WebView2 content
+                // doesn't reach the true top of the window, revealing the
+                // window class's plain white background brush. Let
+                // DefWindowProc compute its normal (correct) adjustment,
+                // then restore just the top field to cancel that one inset.
+                if (win && win->frameless && win->resizable && wParam) {
+                    NCCALCSIZE_PARAMS* params = (NCCALCSIZE_PARAMS*)lParam;
+                    LONG originalTop = params->rgrc[0].top;
+                    LRESULT result = DefWindowProc(hwnd, uMsg, wParam, lParam);
+                    params->rgrc[0].top = originalTop;
+                    return result;
+                }
+                break;
+            }
             case WM_GETMINMAXINFO: {
                 if (win) {
                     if (win->minimum_size_set) {
@@ -12798,8 +12818,11 @@ BOOL WINAPI DllMain(HINSTANCE hinstDLL, DWORD fdwReason, LPVOID lpReserved) {
         // native resize drag-tracking (DefWindowProc's SC_SIZE handling)
         // actually engages, but WS_THICKFRAME also makes Windows paint its
         // own untamed sizing border since nothing themes it. Telling DWM
-        // to render that border with no color removes it visually while
-        // leaving WS_THICKFRAME's sizing behavior untouched.
+        // to render that border with no color removes it visually on the
+        // sides/bottom while leaving WS_THICKFRAME's sizing behavior
+        // untouched. The remaining top-edge gap (a separate quirk, not
+        // governed by this attribute) is handled by the WM_NCCALCSIZE
+        // case above.
         if (win->frameless && win->resizable) {
             COLORREF borderColor = DWMWA_COLOR_NONE;
             DwmSetWindowAttribute(hwnd, DWMWA_BORDER_COLOR, &borderColor, sizeof(borderColor));
